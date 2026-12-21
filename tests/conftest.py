@@ -1,9 +1,7 @@
+"""Configure source imports; deliberately do not mock Qiskit."""
 import sys
-from types import ModuleType
-mock_modules=['qiskit']
-class Dummy(ModuleType):
-    def __getattr__(self,name):
-        return Dummy(name)
-for m in mock_modules:
-    if m not in sys.modules:
-        sys.modules[m]=Dummy(m)
+from pathlib import Path
+
+src = Path(__file__).resolve().parents[1] / "src"
+if str(src) not in sys.path:
+    sys.path.insert(0, str(src))
