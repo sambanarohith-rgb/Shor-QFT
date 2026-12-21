@@ -1,4 +1,4 @@
-"""Configure imports without mocking Qiskit."""
+"""Configure source imports; deliberately do not mock Qiskit."""
 import sys
 from pathlib import Path
 
