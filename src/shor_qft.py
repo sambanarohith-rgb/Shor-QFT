@@ -1,45 +1,90 @@
-import argparse, math, numpy as np
-from qiskit import QuantumCircuit, Aer, execute
+"""Small-instance Shor period finding using QPE and modular multiplication."""
+import argparse
+import math
+import numpy as np
+from qiskit import QuantumCircuit, transpile
 from qiskit.circuit.library import UnitaryGate
+from qiskit_aer import AerSimulator
 from qft_circuit import inverse_qft_circuit
-from postprocessing import get_period_and_factors
+from postprocessing import estimate_periods
+
 
 def is_coprime(a, N):
-    from math import gcd
-    return gcd(a, N) == 1
+    return math.gcd(a, N) == 1
+
 
 def build_modular_mul_unitary(a, N, n_function_qubits):
+    """Build U_a|y> = |a*y mod N>; leave unused basis states unchanged."""
+    if N < 2:
+        raise ValueError("N must be at least 2")
+    if not is_coprime(a, N):
+        raise ValueError("a and N must be coprime")
+    if n_function_qubits < math.ceil(math.log2(N)):
+        raise ValueError("Not enough function-register qubits")
     dim = 2 ** n_function_qubits
-    U = np.eye(dim, dtype=complex)
+    U = np.zeros((dim, dim), dtype=complex)
     for y in range(N):
-        ay = (a * y) % N
-        U[ay, y] = 1.0
-        U[y, y] = 0.0
+        U[(a * y) % N, y] = 1.0
+    for y in range(N, dim):
+        U[y, y] = 1.0
     return U
 
-def build_and_run(a=7, N=15, t=9, shots=1000, backend_name='aer_simulator'):
-    if not is_coprime(a, N):
-        raise ValueError('a must be coprime with N')
+
+def build_period_finding_circuit(a=7, N=15, t=8):
+    """Build QPE with the function register initialized to |1>."""
+    if t < 1:
+        raise ValueError("t must be positive")
     n_function_qubits = math.ceil(math.log2(N))
     U = build_modular_mul_unitary(a, N, n_function_qubits)
-    powers = [np.linalg.matrix_power(U, 2**j) for j in range(t)]
     qc = QuantumCircuit(t + n_function_qubits, t)
-    for i in range(t): qc.h(i)
+    for control in range(t):
+        qc.h(control)
     qc.x(t)
+    # Control j applies U**(2**j); control 0 is the least-significant phase bit.
     for j in range(t):
-        Uj = UnitaryGate(powers[j]); ctrl_Uj = Uj.control(1)
-        ctrl = j; targets = [t + q for q in range(n_function_qubits)]
-        qc.append(ctrl_Uj, [ctrl] + targets)
-    iqft = inverse_qft_circuit(t, do_swaps=True); qc.compose(iqft, range(t), inplace=True)
-    for i in range(t): qc.measure(i, i)
-    backend = Aer.get_backend(backend_name)
-    job = execute(qc, backend=backend, shots=shots)
-    result = job.result(); counts = result.get_counts()
-    max_key = max(counts.items(), key=lambda kv: kv[1])[0]; c = int(max_key[::-1], 2)
-    T = 2 ** t; r, factors = get_period_and_factors(c, T, a, N)
-    return {'counts': counts, 'c': c, 'r': r, 'factors': factors, 'bitstring': max_key}
+        power = np.linalg.matrix_power(U, 2 ** j)
+        controlled_power = UnitaryGate(power, label=f"U^{2**j}").control(1)
+        targets = [t + q for q in range(n_function_qubits)]
+        qc.append(controlled_power, [j] + targets)
+    qc.compose(inverse_qft_circuit(t, do_swaps=True), range(t), inplace=True)
+    for j in range(t):
+        qc.measure(j, j)
+    return qc
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(); parser.add_argument('--a', type=int, default=7); parser.add_argument('--N', type=int, default=15); parser.add_argument('--t', type=int, default=9); parser.add_argument('--shots', type=int, default=1000); parser.add_argument('--backend', type=str, default='aer_simulator'); args = parser.parse_args()
-    res = build_and_run(a=args.a, N=args.N, t=args.t, shots=args.shots, backend_name=args.backend)
-    print('Measured c:', res['c'], 'r:', res['r'], 'factors:', res['factors'])
+
+def build_and_run(a=7, N=15, t=8, shots=4096,
+                  backend_name="aer_simulator", seed_simulator=1234):
+    if not is_coprime(a, N):
+        raise ValueError("a must be coprime with N")
+    if backend_name != "aer_simulator":
+        raise ValueError("Only the local aer_simulator backend is supported")
+    circuit = build_period_finding_circuit(a, N, t)
+    backend = AerSimulator()
+    compiled = transpile(circuit, backend)
+    result = backend.run(compiled, shots=shots,
+                         seed_simulator=seed_simulator).result()
+    counts = result.get_counts(compiled)
+    estimates = estimate_periods(counts, 2 ** t, a, N)
+    successful = next((item for item in estimates if item["factors"]), None)
+    period = successful["period"] if successful else None
+    factors = successful["factors"] if successful else None
+    return {"counts": counts, "period": period, "factors": factors,
+            "estimates": estimates, "circuit": circuit}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--a", type=int, default=7)
+    parser.add_argument("--N", type=int, default=15)
+    parser.add_argument("--t", type=int, default=8)
+    parser.add_argument("--shots", type=int, default=4096)
+    parser.add_argument("--backend", type=str, default="aer_simulator")
+    parser.add_argument("--seed", type=int, default=1234)
+    args = parser.parse_args()
+    output = build_and_run(args.a, args.N, args.t, args.shots,
+                           args.backend, args.seed)
+    print("Measurement counts:", output["counts"])
+    print("Validated period:", output["period"])
+    print("Factors:", output["factors"])
+    if output["factors"] is None:
+        print("No non-trivial factors recovered; try another base or more shots.")
