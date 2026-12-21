@@ -14,12 +14,11 @@ def measurement_integer(bitstring):
 
 
 def candidate_periods(c, T, a, N):
-    """Infer and validate a small multiple of a CF denominator."""
     if T <= 0 or N < 2:
         raise ValueError("T must be positive and N must be at least 2")
     if c == 0:
         return []
-    numerator, denominator = continued_fraction(c / T, max_denominator=N)
+    numerator, denominator = continued_fraction(c / T, N)
     if numerator == 0:
         return []
     for multiplier in range(1, N // denominator + 1):
@@ -42,19 +41,17 @@ def factors_from_period(r, a, N):
 
 
 def estimate_periods(counts, T, a, N):
-    """Try all measured outcomes in descending frequency order."""
     records = []
     for bits, count in sorted(counts.items(), key=lambda item: item[1], reverse=True):
         c = measurement_integer(bits)
-        periods = candidate_periods(c, T, a, N)
-        for r in periods:
+        for r in candidate_periods(c, T, a, N):
             records.append({"bitstring": bits, "c": c, "count": count,
                             "period": r, "factors": factors_from_period(r, a, N)})
     return records
 
 
 def get_period_from_fraction(c, T, N):
-    return continued_fraction(c / T, max_denominator=N)[1]
+    return continued_fraction(c / T, N)[1]
 
 
 def get_period_and_factors(c, T, a, N):
