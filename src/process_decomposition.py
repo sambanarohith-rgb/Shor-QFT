@@ -16,7 +16,7 @@ def decompose_unitary_to_toffoli(U, basis_gates=None, optimization_level=3):
         raise ValueError("Input is not unitary")
     qc = QuantumCircuit(n)
     qc.append(UnitaryGate(U, label="U_mod"), range(n))
-    # A basis containing ccx does not imply an all-Toffoli implementation.
+    # Including ccx in the basis does not guarantee a Toffoli-only circuit.
     return transpile(qc, basis_gates=basis_gates or ["ccx", "cx", "u"],
                      optimization_level=optimization_level)
 
@@ -35,7 +35,7 @@ if __name__ == "__main__":
     parser.add_argument("--n", type=int, default=None)
     parser.add_argument("--save", choices=["qasm", "none"], default="qasm")
     args = parser.parse_args()
-    n = args.n or math.ceil(math.log2(args.N))
+    n = args.n if args.n is not None else math.ceil(math.log2(args.N))
     U = build_modular_mul_unitary(args.a, args.N, n)
     circuit = decompose_unitary_to_toffoli(U)
     print("Depth:", circuit.depth(), "Gate counts:", circuit.count_ops())
