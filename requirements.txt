@@ -1,6 +1,6 @@
-qiskit
-qiskit-aer
-numpy
-matplotlib
-scipy
-nbformat
+qiskit>=1.0
+qiskit-aer>=0.14
+numpy>=1.24
+matplotlib>=3.7
+scipy>=1.10
+nbformat>=5.9
